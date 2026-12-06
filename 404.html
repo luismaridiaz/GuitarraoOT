@@ -1601,10 +1601,21 @@ function makeChordListener() {
     reset() { onsetAt = -1e9; avg = null; }
   };
 }
+// Plantillas con armónicos: cada cuerda al aire o pisada aporta su fundamental y sus 8 primeros armónicos (amplitud 1/h). Sin esto, el 5º armónico de la cuerda Mi grave (un Sol#) hace que un Mi menor parezca en parte Mi mayor.
+const HARM_CACHE = {};
+function harmTemplate(key) {
+  if (HARM_CACHE[key]) return HARM_CACHE[key];
+  const t = new Array(12).fill(0), fr = chordShapes[key].frets;
+  fr.forEach((f, i) => { if (f < 0) return; const f0 = OPEN_STRINGS[i].freq * Math.pow(2, f / 12);
+    for (let h = 1; h <= 8; h++) { const fq = f0 * h; if (fq < CHROMA_FMIN || fq > 2000) continue; const midi = 69 + 12 * Math.log2(fq / 440), r = Math.round(midi);
+      t[((r % 12) + 12) % 12] += Math.sqrt(1 / h) * Math.max(0, 1 - Math.abs(midi - r) / 0.5); } });
+  return (HARM_CACHE[key] = t);
+}
+function bestChord(chroma) { let best = null, bs = -1; for (const k of Object.keys(CHORD_TEMPLATES)) { const sc = cosineSimilarity(chroma, harmTemplate(k)); if (sc > bs) { bs = sc; best = k; } } return [best, bs]; }
 function chordMatches(chroma, key) {
   const t = CHORD_TEMPLATES[key]; let cov = 0, mn = 1;
   t.forEach((v, i) => { if (v) { cov += chroma[i]; mn = Math.min(mn, chroma[i]); } });
-  let best = null, bs = -1; for (const [k, tpl] of Object.entries(CHORD_TEMPLATES)) { const sc = cosineSimilarity(chroma, tpl); if (sc > bs) { bs = sc; best = k; } }
+  const best = bestChord(chroma)[0];
   return { ok: best === key && cov >= CHORD_COVERAGE && mn >= CHORD_MIN_SHARE, cov, mn, best };
 }
 async function ensureMic() {
@@ -1893,7 +1904,7 @@ function renderExtras() {
 // ============================================================
 let diag = null;
 function chordScores() {
-  const ch = computeChroma(tunerAnalyser); const sc = Object.entries(CHORD_TEMPLATES).map(([k, t]) => [k, cosineSimilarity(ch, t)]).sort((a, b) => b[1] - a[1]);
+  const ch = computeChroma(tunerAnalyser); const sc = Object.keys(CHORD_TEMPLATES).map(k => [k, cosineSimilarity(ch, harmTemplate(k))]).sort((a, b) => b[1] - a[1]);
   return { chroma: ch, top: sc.slice(0, 3) };
 }
 function diagSnapshot() {
